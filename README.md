@@ -1,6 +1,4 @@
 # Paymenter-WgEasy
-Paymenter-WgEasy
-
 Wgeasy – Paymenter Server Extension
 Prerequisites
 
