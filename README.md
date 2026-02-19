@@ -2,9 +2,8 @@
 Wgeasy – Paymenter Server Extension
 Prerequisites
 
-Wgeasy version 15.1.0
-
-Paymenter version 1.4.x
+ - Wgeasy version 15.x.x
+ - Paymenter version 1.4.x
 
 Installation
 
@@ -15,11 +14,9 @@ Upload the folder Wgeasy into the following directory:
 
 Go to the Paymenter admin panel.
 
-Navigate to the Servers tab.
-
-Click Edit on Wgeasy.
-
-Configure your VPN settings as needed.
+ - Navigate to the Servers tab.
+ - Click Edit on Wgeasy.
+ - Configure your VPN settings as needed.
 
 Notes
 
