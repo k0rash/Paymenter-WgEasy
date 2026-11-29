@@ -109,12 +109,12 @@ document.getElementById('btnRecreate').addEventListener('click', async () => {
 // Chart setup
 const ctx = document.getElementById('vpnChart').getContext('2d');
 
-// Gradient Download (bleu)
+// Gradient Download (blue)
 const gradientDownload = ctx.createLinearGradient(0, 0, 0, 400);
 gradientDownload.addColorStop(0, 'rgba(59, 130, 246, 0.4)');
 gradientDownload.addColorStop(1, 'rgba(59, 130, 246, 0)');
 
-// Gradient Upload (vert)
+// Gradient Upload (green)
 const gradientUpload = ctx.createLinearGradient(0, 0, 0, 400);
 gradientUpload.addColorStop(0, 'rgba(16, 185, 129, 0.4)');
 gradientUpload.addColorStop(1, 'rgba(16, 185, 129, 0)');
@@ -244,8 +244,6 @@ async function updateVpnStats() {
             return;
         }
 
-       // console.log('Stats received:', data);
-
         const totalUpload = data.download || 0;
         const totalDownload = data.upload || 0;
 
@@ -257,8 +255,6 @@ async function updateVpnStats() {
         
         const downloadSpeed = parseFloat((downloadDiff / 1048576).toFixed(2));
         const uploadSpeed = parseFloat((uploadDiff / 1048576).toFixed(2));
-
-       // console.log('Speed - Download:', downloadSpeed, 'MB/5s, Upload:', uploadSpeed, 'MB/5s');
 
         lastDownload = totalDownload;
         lastUpload = totalUpload;
@@ -278,7 +274,8 @@ async function updateVpnStats() {
         console.error('Stats error:', err);
     }
 }
-
+// Update stats
 updateVpnStats();
-//setInterval(updateVpnStats, 5000);
+// Reload 5s
+setInterval(updateVpnStats, 5000);
 </script>

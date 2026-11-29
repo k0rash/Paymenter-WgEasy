@@ -31,6 +31,49 @@ class Wgeasy extends Server
         }
     }
 
+
+    private function webhookLog(string $title, string $message, string $color = 'grey', array $fields = []): void
+    {
+        $active = $this->config('wh_av');
+        if (!$active) return;
+ 
+        $url = $this->config('wh_logs');
+        if (empty($url)) return;
+ 
+        $colors = [
+            'green'  => 0x2ecc71,
+            'orange' => 0xe67e22,
+            'red'    => 0xe74c3c,
+            'blue'   => 0x3498db,
+            'grey'   => 0x95a5a6,
+        ];
+ 
+        $embed = [
+            'title'       => $title,
+            'description' => $message,
+            'color'       => $colors[$color] ?? $colors['grey'],
+            'timestamp'   => now()->toIso8601String(),
+            'footer'      => ['text' => 'WG-Easy · Paymenter'],
+        ];
+ 
+        if (!empty($fields)) {
+            $embed['fields'] = array_map(fn($f) => [
+                'name'   => $f['name']   ?? '',
+                'value'  => $f['value']  ?? '',
+                'inline' => $f['inline'] ?? true,
+            ], $fields);
+        }
+ 
+        try {
+            Http::timeout(5)->post($url, [
+                'embeds' => [$embed],
+            ]);
+        } catch (\Throwable $e) {
+            \Log::warning('error -> ' . $e->getMessage());
+        }
+    }
+    
+
     protected function makeRequest(string $endpoint, string $method = 'GET', array $data = [], bool $raw = false)
     {  // fix v15.1.0
         $host = rtrim($this->config('wg_host'), '/');
@@ -72,6 +115,8 @@ class Wgeasy extends Server
             ['name' => 'wg_host', 'type' => 'text', 'label' => 'wg-easy URL', 'required' => true],
             ['name' => 'wg_username', 'type' => 'text', 'label' => 'wg-easy Admin Username', 'required' => true],
             ['name' => 'wg_password', 'type' => 'password', 'label' => 'wg-easy Admin Password', 'required' => true],
+            ['name' => 'wh_logs', 'type' => 'password', 'label' => 'wg-easy discord webhook logs', 'required' => false],
+            ['name' => 'wh_av', 'type' => 'checkbox', 'label' => 'Activate wg-easy logs', 'required' => false],
         ];
     }
 
@@ -98,7 +143,7 @@ class Wgeasy extends Server
 
     public function createServer(Service $service, $settings, $properties)
     { // fix v15.1.0
-        $clientName = ($settings['client_prefix'] ?? 'wg') . '_' . $service->id;
+        $clientName = ($settings['client_prefix'] ?? 'wg') . $service->id;
         try {
             $existingClient = $this->findClient($clientName);
             if ($existingClient) {
@@ -110,15 +155,31 @@ class Wgeasy extends Server
             ]);
 
             $service->properties()->updateOrCreate(['key' => 'client_name'], ['value' => $clientName]);
-            
-            \Log::info("VPN created successfully", ['client' => $clientName, 'response' => $response]);
+
+            $this->webhookLog(
+                '✅ VPN Created',
+                "A new VPN client has been created successfully.",
+                'green',
+                [
+                    ['name' => 'Client',     'value' => $clientName],
+                    ['name' => 'Service ID', 'value' => (string) $service->id],
+                ]
+            );
             
             return "✅ VPN client created: {$clientName}";
         } catch (\Exception $e) {
-            \Log::error("VPN creation failed", [
-                'client' => $clientName,
-                'error' => $e->getMessage()
-            ]);
+
+            $this->webhookLog(
+                '❌ VPN Creation Failed',
+                "Failed to create VPN client.",
+                'red',
+                [
+                    ['name' => 'Client',     'value' => $clientName],
+                    ['name' => 'Service ID', 'value' => (string) $service->id],
+                    ['name' => 'Error',      'value' => $e->getMessage(), 'inline' => false],
+                ]
+            );
+
             return "❌ Error creating VPN: " . $e->getMessage();
         }
     }
@@ -127,7 +188,13 @@ class Wgeasy extends Server
     public function suspendServer(Service $service, $settings, $properties)
     {
         $clientName = $service->properties()->where('key', 'client_name')->first()?->value;
-        if (!$clientName) return '⚠️ Client name not found.';
+        if (!$clientName) {
+            $this->webhookLog('⚠️ Suspend Failed', 'Client name not found in database.', 'orange', [
+                ['name' => 'Service ID', 'value' => (string) $service->id],
+            ]);
+            return '⚠️ Client name not found.';
+        }
+
 
         try {
             $clients = $this->request('/api/client', 'GET');
@@ -139,8 +206,30 @@ class Wgeasy extends Server
             $service->status = 'suspended';
             $service->save();
 
+            $this->webhookLog(
+                '🟠 VPN Suspended',
+                "VPN client has been suspended.",
+                'orange',
+                [
+                    ['name' => 'Client',     'value' => $clientName],
+                    ['name' => 'Service ID', 'value' => (string) $service->id],
+                ]
+            );
+
             return "🟠 VPN suspended: {$clientName}";
         } catch (\Exception $e) {
+
+            $this->webhookLog(
+                '❌ Suspend Failed',
+                "An error occurred while suspending the VPN.",
+                'red',
+                [
+                    ['name' => 'Client',     'value' => $clientName],
+                    ['name' => 'Service ID', 'value' => (string) $service->id],
+                    ['name' => 'Error',      'value' => $e->getMessage(), 'inline' => false],
+                ]
+            );
+
             return "❌ Error suspending VPN: " . $e->getMessage();
         }
     }
@@ -149,7 +238,12 @@ class Wgeasy extends Server
     public function unsuspendServer(Service $service, $settings, $properties)
     {
         $clientName = $service->properties()->where('key', 'client_name')->first()?->value;
-        if (!$clientName) return '⚠️ Client name not found.';
+        if (!$clientName) {
+            $this->webhookLog('⚠️ Unsuspend Failed', 'Client name not found in database.', 'orange', [
+                ['name' => 'Service ID', 'value' => (string) $service->id],
+            ]);
+            return '⚠️ Client name not found.';
+        }
 
         try {
             $clients = $this->request('/api/client', 'GET');
@@ -161,41 +255,123 @@ class Wgeasy extends Server
             $service->status = 'active';
             $service->save();
 
+            $this->webhookLog(
+                '🔵 VPN Unsuspended',
+                "VPN client has been re-enabled.",
+                'blue',
+                [
+                    ['name' => 'Client',     'value' => $clientName],
+                    ['name' => 'Service ID', 'value' => (string) $service->id],
+                ]
+            );
+
             return "🔵 VPN unsuspended (enabled): {$clientName}";
         } catch (\Exception $e) {
-            return "❌ Error enabling VPN: " . $e->getMessage();
+
+            $this->webhookLog(
+                '❌ Unsuspend Failed',
+                "An error occurred while enabling the VPN.",
+                'red',
+                [
+                    ['name' => 'Client',     'value' => $clientName],
+                    ['name' => 'Service ID', 'value' => (string) $service->id],
+                    ['name' => 'Error',      'value' => $e->getMessage(), 'inline' => false],
+                ]
+            );
+
+            return "Error enabling VPN: " . $e->getMessage();
         }
     }
 
 
     public function terminateServer(Service $service, $settings, $properties)
     {
-        $clientName = $service->properties()->where('key', 'client_name')->first()?->value;
-        if (!$clientName) return false;
+
+        $clientName = $properties['client_name']
+            ?? $service->properties()->where('key', 'client_name')->first()?->value;
+
+        if (!$clientName) {
+            $this->webhookLog('⚠️ Terminate Failed', 'Client name not found in database.', 'orange', [
+                ['name' => 'Service ID', 'value' => (string) $service->id],
+            ]);
+            return 'Client name not found.';
+        }
 
         try {
             $clients = $this->request('/api/client', 'GET');
             $client = collect($clients)->firstWhere('name', $clientName);
-            if (!$client) throw new \Exception("Client not found");
 
-            $this->request("/api/client/{$client['id']}", 'DELETE');
+            if ($client) {
+                $this->request("/api/client/{$client['id']}", 'DELETE');
+            } else {
 
+                $this->webhookLog(
+                    '⚠️ Terminate — Client Not Found',
+                    "Client was not found in wg-easy. Cleaning up database entry anyway.",
+                    'orange',
+                    [
+                        ['name' => 'Client',     'value' => $clientName],
+                        ['name' => 'Service ID', 'value' => (string) $service->id],
+                    ]
+                );
+
+                \Log::warning("...");
+            }
+
+            $service->properties()->where('key', 'client_name')->delete();
             $service->status = 'cancelled';
             $service->save();
 
-            return "🔴 VPN deleted: {$clientName}";
+            $this->webhookLog(
+                '🔴 VPN Terminated',
+                "VPN client has been deleted.",
+                'red',
+                [
+                    ['name' => 'Client',     'value' => $clientName],
+                    ['name' => 'Service ID', 'value' => (string) $service->id],
+                ]
+            );
+
+            return "VPN deleted: {$clientName}";
+
         } catch (\Exception $e) {
-            return "❌ Error deleting VPN: " . $e->getMessage();
+
+            $this->webhookLog(
+                '❌ Terminate Failed',
+                "An error occurred while deleting the VPN.",
+                'red',
+                [
+                    ['name' => 'Client',     'value' => $clientName],
+                    ['name' => 'Service ID', 'value' => (string) $service->id],
+                    ['name' => 'Error',      'value' => $e->getMessage(), 'inline' => false],
+                ]
+            );
+
+            return "Error deleting VPN: " . $e->getMessage();
         }
     }
-
 
     public function testConfig(): bool|string
     {
         try {
             $this->request('/api/client', 'GET');
+
+            $this->webhookLog(
+                '🔧 Config Test',
+                'Connection to wg-easy tested successfully.',
+                'green'
+            );
+
             return true;
         } catch (\Exception $e) {
+
+            $this->webhookLog(
+                '❌ Config Test Failed',
+                'Could not connect to wg-easy.',
+                'red',
+                [['name' => 'Error', 'value' => $e->getMessage(), 'inline' => false]]
+            );
+
             return $e->getMessage();
         }
     }
@@ -246,6 +422,18 @@ class Wgeasy extends Server
         $client = $this->findClient($clientName) ?? throw new \Exception("Client not found");
 
         $this->request("/api/client/{$client['id']}/{$action}", 'POST');
+
+        $this->webhookLog(
+            $message,
+            "VPN client toggled via API.",
+            $color,
+            [
+                ['name' => 'Client',     'value' => $clientName],
+                ['name' => 'Service ID', 'value' => (string) $service->id],
+                ['name' => 'Action',     'value' => $action],
+            ]
+        );
+
         return response()->json(['message' => $message]);
     }
 
@@ -271,6 +459,17 @@ class Wgeasy extends Server
         if ($client) $this->request("/api/client/{$client['id']}", 'DELETE');
 
         $settings = ['client_prefix' => explode($service->id, $clientName)[0] ?? 'wg'];
+
+        $this->webhookLog(
+            '🔄 VPN Recreated',
+            "VPN client has been recreated via API.",
+            'blue',
+            [
+                ['name' => 'Client',     'value' => $clientName],
+                ['name' => 'Service ID', 'value' => (string) $service->id],
+            ]
+        );
+
         return response()->json(['message' => $this->createServer($service, $settings, [])]);
     }
 
@@ -302,7 +501,6 @@ class Wgeasy extends Server
             ]);
 
         } catch (\Exception $e) {
-            \Log::error('Stats error: ' . $e->getMessage());
             return response()->json(['error' => $e->getMessage()], 500);
         }
     }
